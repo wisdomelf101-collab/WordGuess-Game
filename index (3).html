@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WordGuess!</title>
+  <style>
+    :root {
+      --page: #e6f2dc;      /* pale mint behind the game */
+      --card: #fbfaf0;      /* soft cream game card */
+      --header: #a9d8a0;    /* fresh leaf green */
+      --sun: #f8e38c;       /* light spring yellow (replaces the pink) */
+      --gold: #cfae38;      /* slightly deeper yellow, only for outlines that need to show */
+      --text: #2c3a27;
+      --surface: #ffffff;
+      --panel: #eef6e4;
+      --green: #a9d8a0;       /* same light green as the header */
+      --yellow: #f8e38c;      /* same light yellow as --sun */
+      --grey: #9aa396;
+      --ink: #2c3a27;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 12px;
+      background: var(--page);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+    .game {
+      max-width: 640px;
+      margin: 0 auto;
+      background: var(--card);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 14px rgba(60, 90, 50, 0.18);
+    }
+    header {
+      background: var(--header);
+      padding: 28px 28px 24px;
+      border-bottom: 5px solid var(--sun);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2.4rem;
+      color: #1f4a2c;
+    }
+    header p { margin: 0; color: #2f5a3a; }
+    main { padding: 20px 28px 32px; }
+
+    .legend { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 16px; }
+    .legend span { display: inline-flex; align-items: center; gap: 8px; }
+    .swatch { width: 22px; height: 22px; border-radius: 4px; display: inline-block; }
+
+    .tile {
+      width: 40px; height: 40px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 5px;
+      font-weight: 700; font-size: 1.15rem;
+      text-transform: uppercase;
+      color: #fff;
+    }
+    .tile.green { background: var(--green); color: var(--ink); }
+    .tile.yellow { background: var(--yellow); color: var(--ink); }
+    .tile.grey { background: var(--grey); color: var(--ink); }
+    .tile.found { background: var(--surface); color: var(--ink); border: 2px solid var(--gold); }
+    .tile.small { width: 34px; height: 34px; font-size: 1rem; }
+
+    .panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; min-height: 40px; }
+    .panel strong { margin-right: 6px; }
+
+    .guess-row { display: flex; gap: 12px; margin: 20px 0 8px; }
+    input[type="text"] {
+      flex: 1; min-width: 0;
+      padding: 12px 16px;
+      font-size: 1.1rem;
+      background: var(--surface);
+      color: var(--ink);
+      border: 2px solid #5d9f62;
+      border-radius: 6px;
+    }
+    input::placeholder { color: #6f7d68; }
+    button {
+      font: inherit; font-weight: 700;
+      cursor: pointer;
+      border-radius: 6px;
+      padding: 12px 20px;
+    }
+    #guessBtn { background: var(--sun); color: var(--ink); border: 2px solid var(--gold); }
+    #againBtn { background: transparent; color: var(--ink); border: 2px solid var(--gold); }
+    button:focus-visible, input:focus-visible { outline: 3px solid #1f4a2c; outline-offset: 2px; }
+
+    #message { font-weight: 700; font-size: 1.1rem; min-height: 1.6em; margin: 12px 0; }
+    #againBtn { margin-bottom: 8px; }
+
+    h2 { font-family: Georgia, "Times New Roman", serif; font-size: 1.2rem; margin: 20px 0 10px; }
+    .guess {
+      background: var(--panel);
+      border-left: 5px solid var(--sun);
+      border-radius: 6px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+    .guess .tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="game">
+    <header>
+      <h1>WordGuess!</h1>
+      <p>Guess the secret word! After each guess, every letter gets a colored tile.</p>
+    </header>
+
+    <main>
+      <div class="legend">
+        <span><i class="swatch" style="background: var(--green)"></i> In the word, right spot</span>
+        <span><i class="swatch" style="background: var(--yellow)"></i> In the word, wrong spot</span>
+        <span><i class="swatch" style="background: var(--grey)"></i> Not in the word, or no more of that letter</span>
+      </div>
+
+      <div class="panel" id="inWord"><strong>Letters in the word:</strong></div>
+      <div class="panel" id="notInWord"><strong>Letters not in the word:</strong></div>
+
+      <div class="guess-row">
+        <input type="text" id="guessInput" placeholder="Type a 5-letter word" maxlength="5" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="guessBtn">Guess</button>
+      </div>
+
+      <div id="message" role="status" aria-live="polite"></div>
+      <button id="againBtn">Play again</button>
+
+      <h2>Your guesses</h2>
+      <div id="guesses"></div>
+    </main>
+  </div>
+
+  <script>
+// words.js: the two word lists for WordGuess!
+// Every word must be exactly 5 letters, lowercase, with a comma after it
+// (except the last one in each list).
+
+// Words the game can pick as the secret word (small list, forest theme).
+const SECRET_WORDS = [
+  "acorn", "aspen", "birch", "bough", "brook", "cedar", "grove", "maple",
+  "moose", "otter", "petal", "plant", "raven", "river", "roots", "shade",
+  "stone", "trail", "trunk", "bloom", "ferns", "moths", "creek", "hikes"
+];
+
+// Words the player is allowed to guess (bigger list).
+// Secret words are added automatically in index.html, so you don't need to repeat them here.
+const VALID_GUESSES = [
+  "about", "above", "actor", "adapt", "admit", "adopt", "adult", "after", "again", "agent",
+  "agree", "ahead", "alarm", "album", "alert", "alike", "alive", "allow", "alone", "along",
+  "alter", "among", "angel", "anger", "angle", "angry", "ankle", "apple", "apply", "arena",
+  "argue", "arise", "armor", "array", "aside", "asset", "avoid", "awake", "award", "aware",
+  "badly", "baker", "basic", "basis", "beach", "began", "begin", "being", "below", "bench",
+  "berry", "bible", "black", "blade", "blame", "blank", "blast", "blaze", "bleed", "blend",
+  "bless", "blind", "block", "blood", "blown", "board", "boast", "bonus", "boost", "booth",
+  "bound", "brain", "brand", "brave", "bread", "break", "breed", "brick", "bride", "brief",
+  "bring", "broad", "broke", "brown", "brush", "build", "built", "bunch", "burst", "buyer",
+  "cabin", "cable", "candy", "carry", "carve", "catch", "cause", "chain", "chair", "chalk",
+  "charm", "chart", "chase", "cheap", "check", "cheek", "cheer", "chess", "chest", "chief",
+  "child", "chill", "choir", "chose", "civil", "claim", "class", "clean", "clear", "clerk",
+  "click", "cliff", "climb", "clock", "close", "cloth", "cloud", "coach", "coast", "could",
+  "count", "court", "cover", "crack", "craft", "crane", "crash", "crazy", "cream", "crime",
+  "crisp", "cross", "crowd", "crown", "crush", "curve", "cycle", "daily", "dairy", "dance",
+  "death", "delay", "depth", "dirty", "doubt", "dozen", "draft", "drain", "drama", "drank",
+  "drawn", "dream", "dress", "dried", "drift", "drill", "drink", "drive", "drove", "dying",
+  "eager", "early", "earth", "eight", "elect", "elite", "empty", "enemy", "enjoy", "enter",
+  "entry", "equal", "error", "event", "every", "exact", "exist", "extra", "faith", "false",
+  "fancy", "fault", "favor", "feast", "fever", "fiber", "field", "fifth", "fifty", "fight",
+  "final", "first", "flame", "flash", "fleet", "flesh", "float", "flood", "floor", "flour",
+  "fluid", "focus", "force", "forth", "forty", "forum", "found", "frame", "fresh", "front",
+  "frost", "fruit", "fully", "funny", "gauge", "ghost", "giant", "given", "glass", "globe",
+  "glory", "grace", "grade", "grain", "grand", "grant", "grape", "grasp", "grass", "grave",
+  "great", "green", "greet", "grief", "gross", "group", "grown", "guard", "guess", "guest",
+  "guide", "habit", "happy", "harsh", "heart", "heavy", "hello", "hence", "honey", "honor",
+  "horse", "hotel", "house", "human", "humor", "ideal", "image", "imply", "index", "inner",
+  "input", "issue", "ivory", "jelly", "joint", "judge", "juice", "knife", "knock", "known",
+  "label", "labor", "large", "laser", "later", "laugh", "layer", "learn", "lease", "least",
+  "leave", "legal", "lemon", "level", "light", "limit", "linen", "liver", "local", "lodge",
+  "logic", "loose", "lover", "lower", "lucky", "lunch", "magic", "major", "maker", "march",
+  "match", "maybe", "mayor", "meant", "medal", "media", "merit", "metal", "meter", "might",
+  "minor", "minus", "mixed", "model", "money", "month", "moral", "motor", "mount", "mouse",
+  "mouth", "movie", "music", "naked", "nerve", "never", "newly", "night", "noble", "noise",
+  "north", "novel", "nurse", "ocean", "offer", "often", "olive", "onion", "opera", "orbit",
+  "order", "other", "ought", "outer", "owner", "paint", "panel", "paper", "party", "pasta",
+  "patch", "pause", "peace", "pearl", "phase", "phone", "photo", "piano", "piece", "pilot",
+  "pitch", "place", "plain", "plane", "plate", "plaza", "point", "pound", "power", "press",
+  "price", "pride", "prime", "print", "prior", "prize", "proof", "proud", "prove", "pulse",
+  "queen", "quest", "quick", "quiet", "quote", "radio", "raise", "range", "rapid", "ratio",
+  "reach", "react", "ready", "realm", "refer", "reign", "relax", "reply", "rider", "ridge",
+  "right", "rival", "robot", "rocky", "rough", "round", "route", "royal", "rural", "salad",
+  "sauce", "scale", "scene", "scope", "score", "sense", "serve", "seven", "shake", "shall",
+  "shape", "share", "sharp", "sheep", "sheet", "shelf", "shell", "shift", "shine", "shirt",
+  "shock", "shoot", "shore", "short", "shown", "sight", "silly", "since", "sixth", "skill",
+  "sleep", "slice", "slide", "small", "smart", "smell", "smile", "smoke", "snake", "solid",
+  "solve", "sorry", "sound", "south", "space", "spare", "speak", "speed", "spend", "spice",
+  "spine", "split", "spoke", "sport", "staff", "stage", "stair", "stake", "stand", "start",
+  "state", "steak", "steam", "steel", "steep", "stick", "still", "stock", "stood", "store",
+  "storm", "story", "stove", "strip", "study", "stuff", "style", "sugar", "suite", "sunny",
+  "super", "sweet", "swing", "sword", "table", "taste", "teach", "tenth", "thank", "their",
+  "theme", "there", "these", "thick", "thing", "think", "third", "those", "three", "threw",
+  "throw", "thumb", "tiger", "tight", "timer", "tired", "title", "today", "token", "total",
+  "touch", "tough", "tower", "trace", "track", "trade", "train", "treat", "trend", "trial",
+  "tribe", "trick", "tried", "truck", "truly", "trust", "truth", "twice", "uncle", "under",
+  "union", "unity", "until", "upper", "upset", "urban", "usage", "usual", "valid", "value",
+  "video", "virus", "visit", "vital", "vivid", "voice", "waste", "watch", "water", "wheel",
+  "where", "which", "while", "white", "whole", "whose", "woman", "world", "worry", "worse",
+  "worst", "worth", "would", "wound", "write", "wrong", "yield", "young", "youth", "zebra"
+];
+
+    // SECRET_WORDS and VALID_GUESSES are defined at the top of this script.
+    // A guess is valid if it is in either list, so every secret word is always guessable.
+    const WORD_LENGTH = 5;
+    const VALID_WORDS = new Set([...SECRET_WORDS, ...VALID_GUESSES]);
+
+    const input = document.getElementById("guessInput");
+    const guessBtn = document.getElementById("guessBtn");
+    const againBtn = document.getElementById("againBtn");
+    const message = document.getElementById("message");
+    const guessesEl = document.getElementById("guesses");
+    const inWordEl = document.getElementById("inWord");
+    const notInWordEl = document.getElementById("notInWord");
+
+    let secret = "";
+    let gameOver = false;
+    let foundLetters = new Set();   // letters that are in the secret word
+    let missedLetters = new Set();  // letters that are not in the secret word
+
+    function newRound() {
+      secret = SECRET_WORDS[Math.floor(Math.random() * SECRET_WORDS.length)];
+      gameOver = false;
+      foundLetters = new Set();
+      missedLetters = new Set();
+      guessesEl.innerHTML = "";
+      message.textContent = "";
+      input.value = "";
+      input.disabled = false;
+      guessBtn.disabled = false;
+      drawPanels();
+      input.focus();
+    }
+
+    // Two passes so repeated letters are colored correctly:
+    // 1) mark exact matches green and use up those letters
+    // 2) mark the rest yellow only while the secret still has unused copies
+    function scoreGuess(guess, answer) {
+      const result = new Array(guess.length).fill("grey");
+      const counts = {};
+
+      for (const ch of answer) counts[ch] = (counts[ch] || 0) + 1;
+
+      for (let i = 0; i < guess.length; i++) {
+        if (guess[i] === answer[i]) {
+          result[i] = "green";
+          counts[guess[i]]--;
+        }
+      }
+      for (let i = 0; i < guess.length; i++) {
+        if (result[i] === "green") continue;
+        if (counts[guess[i]] > 0) {
+          result[i] = "yellow";
+          counts[guess[i]]--;
+        }
+      }
+      return result;
+    }
+
+    function makeTile(letter, cls, small) {
+      const tile = document.createElement("span");
+      tile.className = "tile " + cls + (small ? " small" : "");
+      tile.textContent = letter;
+      return tile;
+    }
+
+    function drawPanel(el, label, letters, cls) {
+      el.innerHTML = "";
+      const strong = document.createElement("strong");
+      strong.textContent = label;
+      el.appendChild(strong);
+      [...letters].sort().forEach(l => el.appendChild(makeTile(l, cls, true)));
+    }
+
+    function drawPanels() {
+      drawPanel(inWordEl, "Letters in the word:", foundLetters, "found");
+      drawPanel(notInWordEl, "Letters not in the word:", missedLetters, "grey");
+    }
+
+    function addGuess(guess, result) {
+      const row = document.createElement("div");
+      row.className = "guess";
+
+      const tiles = document.createElement("div");
+      tiles.className = "tiles";
+      [...guess].forEach((ch, i) => tiles.appendChild(makeTile(ch, result[i])));
+
+      row.appendChild(tiles);
+      guessesEl.prepend(row); // newest guess on top
+    }
+
+    function submitGuess() {
+      if (gameOver) return;
+
+      const guess = input.value.trim().toLowerCase();
+      if (!guess) {
+        message.textContent = "Type a word first.";
+        return;
+      }
+      if (!/^[a-z]+$/.test(guess)) {
+        message.textContent = "Use letters only.";
+        return;
+      }
+      if (guess.length !== WORD_LENGTH) {
+        message.textContent = "Guesses must be " + WORD_LENGTH + " letters.";
+        return;
+      }
+      if (!VALID_WORDS.has(guess)) {
+        message.textContent = "Invalid word";
+        input.select(); // no tiles, no panel changes, guess not counted
+        return;
+      }
+
+      const result = scoreGuess(guess, secret);
+      addGuess(guess, result);
+
+      [...guess].forEach(ch => {
+        if (secret.includes(ch)) foundLetters.add(ch);
+        else missedLetters.add(ch);
+      });
+      drawPanels();
+      input.value = "";
+
+      if (guess === secret) {
+        gameOver = true;
+        message.textContent = "You got it! Press Enter to play again.";
+        input.disabled = true;
+        guessBtn.disabled = true;
+      } else {
+        message.textContent = "Try again.";
+        input.focus();
+      }
+    }
+
+    guessBtn.addEventListener("click", submitGuess);
+    againBtn.addEventListener("click", newRound);
+
+    // Enter submits a guess, or starts a new round after a win
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      if (gameOver) newRound();
+      else submitGuess();
+    });
+
+    newRound();
+  </script>
+</body>
+</html>
